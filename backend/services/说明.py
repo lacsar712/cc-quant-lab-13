@@ -5,13 +5,22 @@ from app.config import Config
 from app.db import rows_to_list
 
 
+def count_open_alerts(conn) -> int:
+    """红点口径：只数首警单警集（风控告警表按告警键折叠后的行）。
+
+    重入影档（风控告警重入影档）只作归档留痕，不参与红点计数，
+    防止把同键重入的影档误标成多个待处置告警（假绿）。
+    """
+    return conn.execute(
+        "SELECT COUNT(*) c FROM 风控告警 WHERE 已处置=0"
+    ).fetchone()["c"]
+
+
 def lab_overview(conn) -> dict:
     counts = {}
     for table in ("品种", "策略", "回测批次", "仿真成交", "风控告警", "盈亏日结"):
         counts[table] = conn.execute(f"SELECT COUNT(*) c FROM {table}").fetchone()["c"]
-    open_alerts = conn.execute(
-        "SELECT COUNT(*) c FROM 风控告警 WHERE 已处置=0"
-    ).fetchone()["c"]
+    open_alerts = count_open_alerts(conn)
     return {
         "lab": Config.LAB_NAME,
         "product": Config.PRODUCT,
@@ -42,6 +51,12 @@ def help_sections() -> list[dict]:
         {
             "title": "风控尺",
             "body": "规则页可调最大手数与日亏损线，超额下单写入告警并拒绝。",
+        },
+        {
+            "title": "告警重入折叠",
+            "body": "扫描管线按告警键去重：同键告警重入折叠进首警，不产生双行待处置；"
+            "重入次数记入首警标记列，每次命中另存重入影档归档。"
+            "研究总览红点与处置队列只数首警单警集，不数影档。",
         },
     ]
 

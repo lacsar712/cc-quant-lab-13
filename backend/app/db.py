@@ -105,13 +105,31 @@ CREATE TABLE IF NOT EXISTS 仿真成交 (
 
 CREATE TABLE IF NOT EXISTS 风控告警 (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    告警键 TEXT NOT NULL UNIQUE,
     级别 TEXT NOT NULL,
     类别 TEXT NOT NULL,
     摘要 TEXT NOT NULL,
     详情 TEXT,
+    重入次数 INTEGER NOT NULL DEFAULT 0,
+    最近重入时间 TEXT,
     已处置 INTEGER NOT NULL DEFAULT 0,
     产生时间 TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- 重入影档：每次扫描命中（含重入）各记一行，与现行首警表分册
+CREATE TABLE IF NOT EXISTS 风控告警重入影档 (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    告警键 TEXT NOT NULL,
+    首警_id INTEGER,
+    级别 TEXT NOT NULL,
+    类别 TEXT NOT NULL,
+    摘要 TEXT NOT NULL,
+    重入序号 INTEGER NOT NULL DEFAULT 0,
+    是否重入 INTEGER NOT NULL DEFAULT 0,
+    归档时间 TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_alert_shadow_key ON 风控告警重入影档(告警键);
 
 CREATE TABLE IF NOT EXISTS 盈亏日结 (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -158,6 +176,24 @@ def get_db(db_path: str | None = None):
 def init_db(db_path: str | None = None) -> None:
     with get_db(db_path) as conn:
         conn.executescript(SCHEMA_SQL)
+        _migrate_alert_schema(conn)
+
+
+def _migrate_alert_schema(conn: sqlite3.Connection) -> None:
+    """旧库风控告警表补齐告警键与重入标记列（新库自动跳过）。"""
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(风控告警)")}
+    if not cols or "告警键" in cols:
+        return
+    conn.execute("ALTER TABLE 风控告警 ADD COLUMN 告警键 TEXT")
+    conn.execute("ALTER TABLE 风控告警 ADD COLUMN 重入次数 INTEGER NOT NULL DEFAULT 0")
+    conn.execute("ALTER TABLE 风控告警 ADD COLUMN 最近重入时间 TEXT")
+    # 旧告警各为独立事件，回填不冲突的唯一键
+    conn.execute(
+        "UPDATE 风控告警 SET 告警键 = 'legacy:' || id WHERE 告警键 IS NULL"
+    )
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_风控告警_键 ON 风控告警(告警键)"
+    )
 
 
 def row_to_dict(row: sqlite3.Row | None):

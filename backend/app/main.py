@@ -317,6 +317,16 @@ async def api_alerts():
         return jsonify({"items": risk_svc.list_alerts(conn)})
 
 
+@app.get("/api/risk/alerts/reentry")
+async def api_alert_reentry_shadow():
+    """重入影档互证读面：与现行首警列表分册，只归档不参与红点计数。"""
+    gate = _auth_json()
+    if gate:
+        return gate
+    with get_db() as conn:
+        return jsonify({"items": risk_svc.list_reentry_shadow(conn)})
+
+
 @app.post("/api/risk/alerts/<int:aid>/dismiss")
 async def api_dismiss_alert(aid: int):
     gate = _auth_json()
